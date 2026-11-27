@@ -116,3 +116,28 @@ test('captionTimeline maps captions to output time (slow motion counts double) a
     { text: 'B', start: 5, end: 6.5 },
   ]);
 });
+
+test('montage: a segment with its own source size is cropped with it', () => {
+  const r = cropAt(2560, 1440, { cx: 0.6, cy: 0.3, zoom: 1.2 }, 3 / 4);
+  const f = fc(build([seg(), seg({ srcW: 2560, srcH: 1440 })]));
+  assert.ok(f.includes(`[s1b]crop=${r.w}:${r.h}:${r.x}:${r.y},`), f);
+});
+
+test('music: extra input seeked to the chosen offset', () => {
+  const args = build([seg(), seg()], { music: { path: 'C:/m/song.mp3', volume: 0.25, offset: 12 } });
+  assert.match(args.join(' '), /-ss 12 -i C:\/m\/song\.mp3/);
+  assert.ok(args.indexOf('C:/m/song.mp3') > args.lastIndexOf('C:/v/game.mp4'));
+});
+
+test('music: trimmed to the Short, faded, at its volume, mixed under the game then normalized', () => {
+  const f = fc(build([seg(), seg({ speed: 0.5 })], { music: { path: 'm.mp3', volume: 0.25, offset: 0 } }));
+  // total output = 1.5 + 3 = 4.5 s; music input index = 2
+  assert.match(f, /\[2:a\]atrim=0:4\.5,asetpts=PTS-STARTPTS,afade=t=in:d=0\.5,afade=t=out:st=3:d=1\.5,volume=0\.25,aresample=48000,aformat=channel_layouts=stereo\[mus\]/);
+  assert.match(f, /\[ac\]\[mus\]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14/);
+});
+
+test('music: none → no extra input, game audio normalized alone', () => {
+  const f = fc(build([seg()]));
+  assert.doesNotMatch(f, /amix|\[mus\]/);
+  assert.match(f, /\[ac\]loudnorm=I=-14/);
+});

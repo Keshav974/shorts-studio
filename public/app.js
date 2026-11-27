@@ -235,10 +235,11 @@ const DEFAULT_CROP = { x: 0.5, y: 0.5, zoom: 1 };
 async function loadProjectFor(v) {
   state.projectLoaded = false; state.projectError = null;
   try {
-    const { clips, ai } = await api(`/api/project?vod=${encodeURIComponent(v.path)}`);
+    const { clips, ai, music } = await api(`/api/project?vod=${encodeURIComponent(v.path)}`);
     if (state.current?.path !== v.path) return; // another VOD was opened meanwhile
     state.segments = clips.map((c) => ({ ...c, path: v.path, name: v.name }));
     state.ai = ai || { versions: [] };
+    state.music = music || null;
     state.projectLoaded = true;
     window.onProjectLoaded?.();
   } catch (e) {

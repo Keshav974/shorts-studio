@@ -71,3 +71,8 @@ test('short: rejects empty list and inverted clip', () => {
   assert.throws(() => short([]));
   assert.throws(() => short([sclip({ start: 30, end: 20 })]));
 });
+
+test('short: a clip with its own source size is cropped with it', () => {
+  const f = fc(short([sclip(), sclip({ srcW: 2560, srcH: 1440 })]));
+  assert.match(f, /\[1:v\]crop=810:1440:875:0,/);
+});

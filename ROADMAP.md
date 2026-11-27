@@ -33,6 +33,19 @@
 - [ ] Retouche manuelle du cadrage d'une version IA
 - [ ] Zoom progressif (aujourd'hui coupes franches)
 
+## Projets de Short (spec `docs/superpowers/specs/2026-11-27-shorts-studio-short-projects-design.md`)
+- [x] Sélecteur de projet dans ② Montage : la game ouverte, ou un projet « clips importés »
+- [x] Nouveau Short + import par glisser-déposer / parcourir (copie locale dans `uploads/`)
+- [x] Clips de résolutions/durées différentes : cadrage, analyse, IA, rendu et export par clip
+- [ ] Supprimer / renommer un projet de Short depuis l'app
+- [ ] Raccourcir un clip importé
+
+## Son
+- [x] Musique par projet : import (mp3/wav/m4a/aac/ogg), volume, point de départ, fondus, mixée sous le son du jeu puis −14 LUFS
+- [x] « Refaire le rendu avec cette musique » sans appel à l'IA
+- [ ] Choix de la piste Medal (jeu seul, voix Discord/micro) et mise en avant des voix
+- [ ] Effets sonores (whoosh, impact) et baisse auto de la musique sur les voix
+
 ## V3 — Montage avancé
 - [ ] Cadre qui suit l'action (keyframes)
 - [ ] Transitions entre clips

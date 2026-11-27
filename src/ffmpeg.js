@@ -67,7 +67,7 @@ export function buildShortArgs({ clips, srcW, srcH, output, encoder }) {
     const dur = c.end - c.start;
     if (!(dur > 0)) throw new Error(`Clip ${i + 1}: end must be after start`);
     inputs.push('-ss', num(c.start), '-t', num(dur), '-i', c.path);
-    const r = cropRect(srcW, srcH, c.crop);
+    const r = cropRect(c.srcW || srcW, c.srcH || srcH, c.crop); // imported clips may differ in size
     filters.push(`[${i}:v]crop=${r.w}:${r.h}:${r.x}:${r.y},scale=1080:1920,fps=60,setsar=1[v${i}]`);
     filters.push(`[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo[a${i}]`);
   });
@@ -147,7 +147,7 @@ export function captionTimeline(segments) {
   return out;
 }
 
-export function buildMontageArgs({ segments, srcW, srcH, titleFiles = [], titleFontSize = 64, captions = [], captionFontSize = 52, fontFile, output, encoder }) {
+export function buildMontageArgs({ segments, srcW, srcH, titleFiles = [], titleFontSize = 64, captions = [], captionFontSize = 52, music = null, fontFile, output, encoder }) {
   if (!segments?.length) throw new Error('No segments');
   const { gameW, gameH, gameTop } = LAYOUT;
   const inputs = [];
@@ -156,9 +156,10 @@ export function buildMontageArgs({ segments, srcW, srcH, titleFiles = [], titleF
     const d = s.end - s.start;
     if (!(d > 0)) throw new Error(`Segment ${i + 1}: end must be after start`);
     inputs.push('-ss', num(s.start), '-t', num(d), '-i', s.path);
-    const a = cropAt(srcW, srcH, { ...s.from, zoom: s.zoom }, GAME_ASPECT);
-    const b = cropAt(srcW, srcH, { ...s.to, zoom: s.zoom }, GAME_ASPECT);
-    const bg = cropAt(srcW, srcH, { ...s.from, zoom: 1 });
+    const W = s.srcW || srcW, H = s.srcH || srcH; // imported clips may differ in size
+    const a = cropAt(W, H, { ...s.from, zoom: s.zoom }, GAME_ASPECT);
+    const b = cropAt(W, H, { ...s.to, zoom: s.zoom }, GAME_ASPECT);
+    const bg = cropAt(W, H, { ...s.from, zoom: 1 });
     const lerp = (p, q) => (p === q ? String(p) : `'${p}+(${q - p})*min(t/${num(d)}\\,1)'`);
     const slow = s.speed < 1 ? `,setpts=${num(1 / s.speed)}*PTS` : '';
     f.push(`[${i}:v]setpts=PTS-STARTPTS,split[s${i}a][s${i}b]`);
@@ -180,7 +181,16 @@ export function buildMontageArgs({ segments, srcW, srcH, titleFiles = [], titleF
       `:enable='between(t,${num(c.start)},${num(c.end)})'`)),
   ];
   f.push(`[vc]vignette=angle=PI/4.5${draw.map((d) => `,${d}`).join('')}[v]`);
-  f.push('[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]');
+  // Optional music: cut to the Short's length, faded in/out, at its volume, mixed under the game sound.
+  if (music?.path) {
+    const total = segments.reduce((t, s) => t + (s.end - s.start) / s.speed, 0);
+    const mi = segments.length;
+    inputs.push('-ss', num(music.offset || 0), '-i', music.path);
+    f.push(`[${mi}:a]atrim=0:${num(total)},asetpts=PTS-STARTPTS,afade=t=in:d=0.5,afade=t=out:st=${num(Math.max(0, total - 1.5))}:d=1.5,volume=${num(music.volume ?? 0.25)},aresample=48000,aformat=channel_layouts=stereo[mus]`);
+    f.push('[ac][mus]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]');
+  } else {
+    f.push('[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]');
+  }
   return [
     '-hide_banner', '-y', '-nostats', '-progress', 'pipe:1',
     ...inputs,

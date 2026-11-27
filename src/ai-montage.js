@@ -8,13 +8,22 @@ import { analyzeClip } from './analysis.js';
 import { runClaude, EDL_SCHEMA, SYSTEM_PROMPT } from './claude.js';
 import { normalizeEdl, MARGIN, MAX_CAPTION } from './edl.js';
 import { renderMontage, textFontSize, captionTimeline, wrapCaption } from './ffmpeg.js';
+import { loadProject, updateProject, projectPath } from './projects.js';
+import { loadShort, updateShort } from './shorts.js';
 
 const CAPTION_LINE = 24; // characters per caption line at ~58 px
-import { loadProject, updateProject, projectPath } from './projects.js';
 
 // Outside the app folder on purpose: Claude Code would otherwise load the app's dev CLAUDE.md.
 const ANALYSIS_ROOT = path.join(os.tmpdir(), 'shorts-studio', 'analysis');
 const projectKey = (vod) => path.basename(projectPath('', vod), '.json');
+
+// Where a montage's clips and versions live: a game (clips cut from one VOD) or an imported-clips Short.
+export const gameStore = (projectsDir, vod) => ({
+  key: projectKey(vod), load: () => loadProject(projectsDir, vod), update: (fn) => updateProject(projectsDir, vod, fn), clipPath: () => vod,
+});
+export const shortStore = (projectsDir, id) => ({
+  key: `short-${id}`, load: () => loadShort(projectsDir, id), update: (fn) => updateShort(projectsDir, id, fn), clipPath: (c) => c.path,
+});
 
 const clipKey = (clips) => clips.map((c) => `${c.id}:${c.start}:${c.end}`).join('|');
 const loudnessLine = (pts) => pts.filter((_, i) => i % 2 === 0).map((p) => `${p.t}:${Math.round(p.db)}`).join(' ');
@@ -22,7 +31,7 @@ const loudnessLine = (pts) => pts.filter((_, i) => i % 2 === 0).map((p) => `${p.
 export function buildFirstPrompt(brief, clips, analyses) {
   const lines = clips.map((c, i) => {
     const a = analyses[i];
-    return `Clip ${i + 1} : durée ${a.duration.toFixed(1)} s ; planche : ${a.sheet} (${a.layout.frames} images, ${a.layout.cols} colonnes, de -${MARGIN} s à +${(a.duration + MARGIN).toFixed(1)} s) ; volume t:dB (toutes les 0,5 s) : ${loudnessLine(a.loudness)}`;
+    return `Clip ${i + 1} : durée ${a.duration.toFixed(1)} s ; planche : ${a.sheet} (${a.layout.frames} images, ${a.layout.cols} colonnes, de -${a.lead ?? MARGIN} s à +${(a.duration + MARGIN).toFixed(1)} s) ; volume t:dB (toutes les 0,5 s) : ${loudnessLine(a.loudness)}`;
   });
   return `Brief : ${brief?.trim() || 'Fais le montage le plus accrocheur possible avec ces clips.'}\n\nClips (dans l'ordre du storyboard) :\n${lines.join('\n')}\n\nLis chaque planche, puis renvoie le montage.`;
 }
@@ -35,10 +44,10 @@ export function editedTextsNote(version) {
 }
 
 // Writes the text files, renders the video and appends the version to the project.
-async function renderVersion({ projectsDir, exportDir, vod, title, segments, summary, prompt, kind, srcW, srcH, fontFile, onProgress, ai = {}, cost = null }) {
-  const project = await loadProject(projectsDir, vod);
+async function renderVersion({ store, exportDir, title, segments, summary, prompt, kind, srcW, srcH, fontFile, onProgress, ai = {}, cost = null }) {
+  const project = await store.load();
   const n = (project.ai?.versions?.at(-1)?.n || 0) + 1;
-  const dir = path.join(exportDir, 'ai', projectKey(vod));
+  const dir = path.join(exportDir, 'ai', store.key);
   await fs.mkdir(dir, { recursive: true });
   const write = async (name, text) => { await fs.writeFile(path.join(dir, name), text); return name; };
   const titleFiles = [];
@@ -57,29 +66,31 @@ async function renderVersion({ projectsDir, exportDir, vod, title, segments, sum
     cwd: dir, onProgress, segments, srcW, srcH, fontFile, output: video,
     titleFiles, titleFontSize: textFontSize(title, 72),
     captions, captionFontSize: textFontSize(captionLines, 58),
+    music: project.music?.path ? project.music : null, // the project's current music, if any
   });
   const version = {
     id: randomUUID(), n, at: new Date().toISOString(), kind, prompt: prompt || '',
     summary, title, edl: segments, video, encoder, cost,
+    music: project.music?.path ? { name: project.music.name, volume: project.music.volume, offset: project.music.offset } : null,
   };
-  await updateProject(projectsDir, vod, (p) => ({
+  await store.update((p) => ({
     ...p, ai: { ...(p.ai || {}), ...ai, versions: [...(p.ai?.versions || []), version] },
   }));
   return version;
 }
 
-export async function runAiMontage({ projectsDir, exportDir, vod, prompt, reset, srcW, srcH, duration, claudePath, fontFile, onStage = () => {}, onProgress = () => {} }) {
-  const project = await loadProject(projectsDir, vod);
-  const clips = (project.clips || []).filter((c) => c.included).map((c) => ({ ...c, path: vod }));
+export async function runAiMontage({ store, exportDir, prompt, reset, srcW, srcH, duration, claudePath, fontFile, onStage = () => {}, onProgress = () => {} }) {
+  const project = await store.load();
+  const clips = (project.clips || []).filter((c) => c.included).map((c) => ({ ...c, path: store.clipPath(c) }));
   if (!clips.length) throw new Error('Aucun clip coché « dans le Short ».');
   const ai = project.ai || { versions: [] };
   const key = clipKey(clips);
   const sessionId = !reset && ai.sessionId && ai.clipKey === key ? ai.sessionId : null;
 
   onStage('analyse');
-  const analysisDir = path.join(ANALYSIS_ROOT, projectKey(vod));
+  const analysisDir = path.join(ANALYSIS_ROOT, store.key);
   const analyses = [];
-  for (const c of clips) analyses.push(await analyzeClip({ vod, clip: c, dir: analysisDir, margin: MARGIN, fontFile }));
+  for (const c of clips) analyses.push(await analyzeClip({ vod: c.path, clip: c, dir: analysisDir, margin: MARGIN, fontFile }));
 
   onStage('ia');
   const text = sessionId
@@ -90,21 +101,21 @@ export async function runAiMontage({ projectsDir, exportDir, vod, prompt, reset,
   onStage('rendu');
   const edl = normalizeEdl(res.output, clips, duration);
   return renderVersion({
-    projectsDir, exportDir, vod, srcW, srcH, fontFile, onProgress,
+    store, exportDir, srcW: srcW || clips[0].width, srcH: srcH || clips[0].height, fontFile, onProgress,
     title: edl.title, segments: edl.segments, summary: edl.summary, prompt,
     kind: sessionId ? 'ia' : 'nouveau', cost: res.cost, ai: { sessionId: res.sessionId, clipKey: key },
   });
 }
 
 // Re-render an existing version with the title / captions edited in the app (no AI call).
-export async function retextVersion({ projectsDir, exportDir, vod, versionId, title, captions, srcW, srcH, fontFile, onProgress = () => {} }) {
-  const project = await loadProject(projectsDir, vod);
+export async function retextVersion({ store, exportDir, versionId, title, captions, srcW, srcH, fontFile, onProgress = () => {} }) {
+  const project = await store.load();
   const base = project.ai?.versions?.find((v) => v.id === versionId);
   if (!base) throw new Error('Version introuvable');
   const lines = (Array.isArray(title) ? title : []).map((l) => String(l).trim()).filter(Boolean).slice(0, 2);
   const segments = base.edl.map((s, i) => ({ ...s, caption: String(captions?.[i] ?? s.caption ?? '').trim().slice(0, MAX_CAPTION) }));
   return renderVersion({
-    projectsDir, exportDir, vod, srcW, srcH, fontFile, onProgress,
+    store, exportDir, srcW: srcW || base.edl[0]?.srcW, srcH: srcH || base.edl[0]?.srcH, fontFile, onProgress,
     title: lines, segments, summary: `Textes modifiés à la main à partir de la v${base.n}.`,
     prompt: '(textes modifiés à la main)', kind: 'texte',
   });

@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
 import { exportClips, exportShort } from './src/ffmpeg.js';
 import { loadProject, updateProject } from './src/projects.js';
-import { runAiMontage, retextVersion } from './src/ai-montage.js';
+import { runAiMontage, retextVersion, gameStore, shortStore } from './src/ai-montage.js';
+import { createShort, listShorts, loadShort, updateShort, safeFileName, safeAudioName } from './src/shorts.js';
+import { probeFile } from './src/analysis.js';
+import { randomUUID } from 'node:crypto';
 import { defaultClaudePath } from './src/claude.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -21,13 +24,14 @@ const videoDirs = cfg.videoDirs.map(expand);
 const exportDir = path.resolve(ROOT, expand(cfg.exportDir));
 fs.mkdirSync(exportDir, { recursive: true });
 const projectsDir = path.join(ROOT, 'projects');
+const uploadsDir = path.join(ROOT, 'uploads');
 
 const VIDEO_EXT = new Set(['.mp4', '.mkv', '.mov']);
 const SKIP_DIRS = new Set(['temp', 'thumbnails', 'databases', 'recordingbuffer']);
-const MIME = { '.mp4': 'video/mp4', '.mov': 'video/mp4', '.mkv': 'video/x-matroska', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
+const MIME = { '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.mp4': 'video/mp4', '.mov': 'video/mp4', '.mkv': 'video/x-matroska', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 
 const norm = (p) => path.resolve(p).toLowerCase();
-const allowed = (p) => [...videoDirs, exportDir].some((d) => norm(p).startsWith(norm(d) + path.sep));
+const allowed = (p) => [...videoDirs, exportDir, uploadsDir].some((d) => norm(p).startsWith(norm(d) + path.sep));
 
 async function listVideos(dir, out = []) {
   let entries;
@@ -143,28 +147,102 @@ async function handle(req, res) {
     }
   }
 
+  // ---------- imported-clips Short projects ----------
+  if (p === '/api/shorts' && req.method === 'GET') return json(res, 200, await listShorts(projectsDir));
+  if (p === '/api/shorts' && req.method === 'POST') {
+    const { name } = await readBody(req);
+    return json(res, 201, await createShort(projectsDir, String(name || 'Short').slice(0, 80)));
+  }
+  const sm = /^\/api\/shorts\/([a-z0-9-]+)(\/upload)?$/.exec(p);
+  if (sm && !sm[2] && req.method === 'GET') return json(res, 200, await loadShort(projectsDir, sm[1]));
+  if (sm && !sm[2] && req.method === 'PUT') {
+    // Only order, inclusion and framing come from the client; file facts stay server-side.
+    const { clips } = await readBody(req);
+    if (!Array.isArray(clips)) return json(res, 400, { error: 'clips manquants' });
+    await updateShort(projectsDir, sm[1], (s) => {
+      const byId = new Map(s.clips.map((c) => [c.id, c]));
+      return { ...s, clips: clips.filter((c) => byId.has(c.id)).map((c) => ({ ...byId.get(c.id), included: !!c.included, crop: c.crop || byId.get(c.id).crop })) };
+    });
+    return json(res, 200, { ok: true });
+  }
+  if (sm && sm[2] && req.method === 'POST') {
+    await loadShort(projectsDir, sm[1]); // 404s on unknown ids
+    const fileName = safeFileName(url.searchParams.get('name') || '');
+    if (!fileName) return json(res, 400, { error: 'Format non pris en charge (mp4, mkv ou mov)' });
+    const dir = path.join(uploadsDir, sm[1]);
+    await fsp.mkdir(dir, { recursive: true });
+    let dest = path.join(dir, fileName);
+    for (let i = 2; fs.existsSync(dest); i++) dest = path.join(dir, fileName.replace(/(\.\w+)$/, `-${i}$1`));
+    await new Promise((ok, ko) => { const w = fs.createWriteStream(dest); req.pipe(w); w.on('finish', ok); w.on('error', ko); req.on('error', ko); });
+    const info = await probeFile(dest);
+    const reject = async (msg) => { await fsp.rm(dest, { force: true }); return json(res, 400, { error: msg }); };
+    if (!info?.width) return reject('Ce fichier n’est pas une vidéo lisible');
+    if (!info.hasAudio) return reject('Cette vidéo n’a pas de son : le montage a besoin d’une piste audio');
+    const clip = {
+      id: randomUUID(), path: dest, name: url.searchParams.get('name'), start: 0, end: info.duration,
+      duration: info.duration, width: info.width, height: info.height, included: true, crop: { x: 0.5, y: 0.5, zoom: 1 },
+    };
+    await updateShort(projectsDir, sm[1], (s) => ({ ...s, clips: [...s.clips, clip] }));
+    return json(res, 201, clip);
+  }
+
+  // A montage request targets either a game ({ vod }) or an imported-clips Short ({ shortId }).
+  const storeFor = async (body) => {
+    if (body.shortId) { await loadShort(projectsDir, body.shortId); return shortStore(projectsDir, body.shortId); }
+    if (!allowed(body.vod || '')) throw Object.assign(new Error('Interdit'), { status: 403 });
+    return gameStore(projectsDir, body.vod);
+  };
+
+  // ---------- music (one per project, mixed under the game sound at render time) ----------
+  if (req.method === 'POST' && p === '/api/music/upload') {
+    const fileName = safeAudioName(url.searchParams.get('name') || '');
+    if (!fileName) return json(res, 400, { error: 'Format non pris en charge (mp3, wav, m4a, aac, ogg)' });
+    const dir = path.join(uploadsDir, 'music');
+    await fsp.mkdir(dir, { recursive: true });
+    let dest = path.join(dir, fileName);
+    for (let i = 2; fs.existsSync(dest); i++) dest = path.join(dir, fileName.replace(/(\.\w+)$/, `-${i}$1`));
+    await new Promise((ok, ko) => { const w = fs.createWriteStream(dest); req.pipe(w); w.on('finish', ok); w.on('error', ko); req.on('error', ko); });
+    const info = await probeFile(dest);
+    if (!info?.hasAudio) { await fsp.rm(dest, { force: true }); return json(res, 400, { error: 'Ce fichier n’est pas un audio lisible' }); }
+    return json(res, 201, { path: dest, name: url.searchParams.get('name'), duration: info.duration });
+  }
+  if (req.method === 'PUT' && p === '/api/montage-music') {
+    const body = await readBody(req);
+    const store = await storeFor(body);
+    const m = body.music;
+    const musicDir = path.join(uploadsDir, 'music');
+    if (m && !norm(m.path || '').startsWith(norm(musicDir) + path.sep)) return json(res, 403, { error: 'Interdit' });
+    const music = m ? {
+      path: m.path, name: String(m.name || ''), duration: Number(m.duration) || null,
+      volume: Math.min(1, Math.max(0, Number(m.volume) || 0)), offset: Math.max(0, Number(m.offset) || 0),
+    } : null;
+    await store.update((proj) => ({ ...proj, music }));
+    return json(res, 200, { ok: true, music });
+  }
+
   if (req.method === 'POST' && p === '/api/ai-montage/texts') {
-    const { vod, versionId, title, captions, srcW, srcH } = await readBody(req);
-    if (!allowed(vod)) return json(res, 403, { error: 'Interdit' });
-    if (!(srcW > 0 && srcH > 0)) return json(res, 400, { error: 'Vidéo pas encore chargée' });
+    const body = await readBody(req);
+    const { versionId, title, captions, srcW, srcH } = body;
+    const store = await storeFor(body);
     const id = String(++jobSeq);
     const job = { id, status: 'running', stage: 'rendu', progress: 0, version: null, error: null };
     jobs.set(id, job);
-    retextVersion({ projectsDir, exportDir, vod, versionId, title, captions, srcW, srcH, fontFile: cfg.fontFile, onProgress: (x) => (job.progress = x) })
+    retextVersion({ store, exportDir, versionId, title, captions, srcW, srcH, fontFile: cfg.fontFile, onProgress: (x) => (job.progress = x) })
       .then((version) => Object.assign(job, { status: 'done', progress: 1, version }))
       .catch((e) => Object.assign(job, { status: 'error', error: e.message }));
     return json(res, 202, job);
   }
 
   if (req.method === 'POST' && p === '/api/ai-montage') {
-    const { vod, prompt, reset, srcW, srcH, duration } = await readBody(req);
-    if (!allowed(vod)) return json(res, 403, { error: 'Interdit' });
-    if (!(srcW > 0 && srcH > 0 && duration > 0)) return json(res, 400, { error: 'Vidéo pas encore chargée' });
+    const body = await readBody(req);
+    const { prompt, reset, srcW, srcH, duration } = body;
+    const store = await storeFor(body);
+    if (!body.shortId && !(srcW > 0 && srcH > 0 && duration > 0)) return json(res, 400, { error: 'Vidéo pas encore chargée' });
     const id = String(++jobSeq);
     const job = { id, status: 'running', stage: 'analyse', progress: 0, version: null, error: null };
     jobs.set(id, job);
     runAiMontage({
-      projectsDir, exportDir, vod, prompt, reset: !!reset, srcW, srcH, duration,
+      store, exportDir, prompt, reset: !!reset, srcW, srcH, duration,
       claudePath: cfg.claudePath, fontFile: cfg.fontFile,
       onStage: (s) => Object.assign(job, { stage: s, progress: 0 }), onProgress: (x) => (job.progress = x),
     })
@@ -191,7 +269,7 @@ async function handle(req, res) {
   json(res, 404, { error: 'Not found' });
 }
 
-http.createServer((req, res) => handle(req, res).catch((e) => json(res, 500, { error: e.message })))
+http.createServer((req, res) => handle(req, res).catch((e) => json(res, e.status || (/introuvable/i.test(e.message) ? 404 : 500), { error: e.message })))
   .listen(cfg.port, '127.0.0.1', () => {
     console.log(`Shorts Studio → http://localhost:${cfg.port}`);
     console.log(`Dossiers vidéo : ${videoDirs.join(', ')}`);

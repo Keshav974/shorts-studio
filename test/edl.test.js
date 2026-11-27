@@ -59,3 +59,17 @@ test('captions: trimmed, capped at 60 characters, empty allowed', () => {
   assert.deepEqual(out.segments.map((s) => s.caption.length), [17, 60, 0]);
   assert.equal(out.segments[0].caption, 'Le fight commence');
 });
+
+test('imported clips: bounded by their own file duration and carry their own size', () => {
+  const files = [{ path: 'C:/u/a.mp4', start: 0, end: 12, duration: 12, width: 2560, height: 1440 }];
+  const [s] = normalizeEdl({ segments: [seg({ start: -3, end: 50 })] }, files, undefined).segments;
+  assert.equal(s.start, 0);
+  assert.equal(s.end, 12);
+  assert.equal(s.srcW, 2560);
+  assert.equal(s.srcH, 1440);
+});
+
+test('game clips keep the request size (no per-clip size)', () => {
+  const [s] = normalizeEdl(edl([seg()]), clips, 3000).segments;
+  assert.equal(s.srcW, undefined);
+});

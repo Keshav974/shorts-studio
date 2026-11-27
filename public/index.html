@@ -78,6 +78,14 @@
 
   <main id="montage" hidden>
     <aside id="board">
+      <div class="proj-bar">
+        <select id="proj-select" title="Projet de Short"></select>
+        <button id="proj-new" title="Nouveau Short à partir de clips importés">+ Nouveau</button>
+      </div>
+      <div id="drop" hidden>
+        Glisse tes clips ici (mp4, mkv, mov)<br>ou <label class="link-btn">parcourir<input type="file" id="file-in" accept=".mp4,.mkv,.mov,video/mp4,video/x-matroska,video/quicktime" multiple hidden></label>
+        <p id="upload-status" class="muted"></p>
+      </div>
       <h2>Storyboard</h2>
       <p class="muted">Glisse les cartes pour changer l'ordre · coche ce qui va dans le Short</p>
       <ol id="cards"></ol>
@@ -134,6 +142,21 @@
       <div id="ai-job" hidden>
         <p id="ai-status" class="muted"></p>
         <div class="bar"><div id="ai-bar" class="job-bar"></div></div>
+      </div>
+      <h3 class="ai-vtitle">🎵 Musique</h3>
+      <div id="music-box">
+        <div class="ai-row">
+          <label class="file-btn">Choisir une musique<input type="file" id="music-in" accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*" hidden></label>
+          <button id="music-del" hidden>Retirer</button>
+        </div>
+        <p id="music-name" class="muted">Aucune musique (le son du jeu seul)</p>
+        <div id="music-settings" hidden>
+          <label class="m-field">Volume <input type="range" id="music-vol" min="0" max="100" value="25"><span id="music-vol-v" class="mono">25 %</span></label>
+          <label class="m-field">Départ dans la musique <input type="number" id="music-off" min="0" step="0.5" value="0"> s</label>
+          <audio id="music-preview" controls preload="none"></audio>
+          <button id="music-apply">Refaire le rendu de la version affichée avec cette musique</button>
+        </div>
+        <p id="music-status" class="muted"></p>
       </div>
       <h3 class="ai-vtitle">Versions</h3>
       <ol id="ai-versions"></ol>
