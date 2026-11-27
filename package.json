@@ -1,0 +1,14 @@
+{
+  "name": "shorts-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local app to cut League of Legends Medal VODs into 9:16 Shorts",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0"
+  }
+}
