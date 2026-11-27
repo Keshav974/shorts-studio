@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
 import { exportClips, exportShort } from './src/ffmpeg.js';
 import { loadProject, updateProject } from './src/projects.js';
-import { runAiMontage } from './src/ai-montage.js';
+import { runAiMontage, retextVersion } from './src/ai-montage.js';
 import { defaultClaudePath } from './src/claude.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -141,6 +141,19 @@ async function handle(req, res) {
       await updateProject(projectsDir, vod, (p) => ({ ...p, clips })); // keeps AI versions
       return json(res, 200, { ok: true });
     }
+  }
+
+  if (req.method === 'POST' && p === '/api/ai-montage/texts') {
+    const { vod, versionId, title, captions, srcW, srcH } = await readBody(req);
+    if (!allowed(vod)) return json(res, 403, { error: 'Interdit' });
+    if (!(srcW > 0 && srcH > 0)) return json(res, 400, { error: 'Vidéo pas encore chargée' });
+    const id = String(++jobSeq);
+    const job = { id, status: 'running', stage: 'rendu', progress: 0, version: null, error: null };
+    jobs.set(id, job);
+    retextVersion({ projectsDir, exportDir, vod, versionId, title, captions, srcW, srcH, fontFile: cfg.fontFile, onProgress: (x) => (job.progress = x) })
+      .then((version) => Object.assign(job, { status: 'done', progress: 1, version }))
+      .catch((e) => Object.assign(job, { status: 'error', error: e.message }));
+    return json(res, 202, job);
   }
 
   if (req.method === 'POST' && p === '/api/ai-montage') {

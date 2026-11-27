@@ -27,7 +27,10 @@
 - [x] Claude Code local (abonnement) : montage JSON imposé, conversation reprise à chaque retour
 - [x] Rendu : cadre qui suit l'action, zooms d'impact, ralentis, accroche auto-dimensionnée, son −14 LUFS
 - [x] Versions enregistrées dans le projet, prévisualisation 9:16
-- [ ] Retouche manuelle d'une version IA
+- [x] Format « fond flou » : fenêtre de jeu 3:4, flou haut/bas, bords assombris, couleurs boostées
+- [x] Titre jaune/blanc toute la vidéo + commentaire par plan, éditables dans l'app (rendu sans IA)
+- [ ] Spec de la 1ʳᵉ génération : réponses au questionnaire `docs/questionnaire-montage-v1.md`
+- [ ] Retouche manuelle du cadrage d'une version IA
 - [ ] Zoom progressif (aujourd'hui coupes franches)
 
 ## V3 — Montage avancé

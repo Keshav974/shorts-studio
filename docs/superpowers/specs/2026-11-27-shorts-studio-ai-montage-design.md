@@ -22,6 +22,13 @@ Le spike manuel (montage test de 2 clips : accroche, cadrage qui suit l'action, 
 - `zoom` ∈ [1 ; 2,5] ; `speed` ∈ [0,25 ; 1] (1 = normal).
 - Le serveur valide et borne tout ; segments < 0,2 s ignorés ; erreur claire si rien de valide.
 
+## Format visuel (décidé par l'utilisateur après la référence YouTube « Only Old Players Remember Pray »)
+- 9:16 1080×1920 : fenêtre de jeu **3:4 (1080×1440)** centrée (y = 240), recadrée sur l'action ; **fond flou** (même image 9:16, flou + légèrement assombri) en haut et en bas, **pas de bandeaux pleins** ; **bords assombris** (vignettage).
+- Étalonnage inspiré de la référence : contraste +10 %, saturation +30 %, netteté.
+- **Titre** 2 lignes dans le flou du haut, affiché **toute la vidéo** : ligne 1 jaune `#FFD21F`, ligne 2 blanche, contour noir, taille ajustée à la longueur (≤ 72 px).
+- **Commentaire** : une phrase par plan (style caster), en bas de la fenêtre de jeu, calée sur la durée du plan (ralentis compris), phrases identiques consécutives fusionnées, retour à la ligne équilibré sur 2 lignes (24 caractères/ligne, ≤ 58 px), jamais de ponctuation en début de ligne.
+- **Les deux zones de texte sont modifiables dans l'app** (titre ligne 1/2, phrase de chaque plan) → « Appliquer les textes » refait le rendu **sans appel à l'IA** (nouvelle version « textes ») ; au retour suivant, l'IA est prévenue et garde ces textes.
+
 ## Non-objectifs
 Retouche manuelle du montage IA, choix de piste audio, musique, sous-titres, transitions animées, zoom progressif (les changements de zoom sont des coupes franches), clé API.
 

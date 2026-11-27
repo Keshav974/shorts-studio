@@ -35,8 +35,10 @@ test('parseClaudeOutput reports other errors and garbage', () => {
   assert.throws(() => parseClaudeOutput('not json'), /réponse illisible/i);
 });
 
-test('EDL schema requires segments with clip, times, points, zoom, speed', () => {
+test('EDL schema requires a title and segments with clip, times, points, zoom, speed, caption', () => {
   const seg = EDL_SCHEMA.properties.segments.items;
-  assert.deepEqual(seg.required.sort(), ['clip', 'end', 'from', 'speed', 'start', 'to', 'zoom']);
+  assert.deepEqual(seg.required.sort(), ['caption', 'clip', 'end', 'from', 'speed', 'start', 'to', 'zoom']);
+  assert.deepEqual(EDL_SCHEMA.required.sort(), ['segments', 'summary', 'title']);
+  assert.equal(EDL_SCHEMA.properties.hook, undefined);
   assert.equal(EDL_SCHEMA.additionalProperties, false);
 });

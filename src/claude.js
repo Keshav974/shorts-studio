@@ -14,10 +14,11 @@ export const EDL_SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string', description: 'Ce que tu as fait et pourquoi, en français, 2-4 phrases.' },
-    hook: {
+    title: {
       type: 'object',
-      properties: { lines: { type: 'array', items: { type: 'string' } }, duration: { type: 'number' } },
-      required: ['lines', 'duration'], additionalProperties: false,
+      description: 'Titre affiché pendant toute la vidéo : ligne 1 (jaune) = accroche, ligne 2 (blanc) = complément.',
+      properties: { lines: { type: 'array', items: { type: 'string' } } },
+      required: ['lines'], additionalProperties: false,
     },
     segments: {
       type: 'array',
@@ -26,27 +27,30 @@ export const EDL_SCHEMA = {
         properties: {
           clip: { type: 'integer' }, start: { type: 'number' }, end: { type: 'number' },
           from: point, to: point, zoom: { type: 'number' }, speed: { type: 'number' },
+          caption: { type: 'string', description: 'Phrase de commentaire affichée pendant ce plan (même texte sur plusieurs plans = une seule phrase), "" si aucune.' },
         },
-        required: ['clip', 'start', 'end', 'from', 'to', 'zoom', 'speed'], additionalProperties: false,
+        required: ['clip', 'start', 'end', 'from', 'to', 'zoom', 'speed', 'caption'], additionalProperties: false,
       },
     },
   },
-  required: ['summary', 'hook', 'segments'], additionalProperties: false,
+  required: ['summary', 'title', 'segments'], additionalProperties: false,
 };
 
 export const SYSTEM_PROMPT = `Tu es monteur vidéo expert en Shorts gaming (TikTok, YouTube Shorts, Instagram Reels) pour League of Legends.
 On te donne des clips d'une VOD 16:9. Pour chaque clip : une planche contact (3 images/s, grille 10 %, horodatage en jaune = secondes depuis le début du clip, négatif = avant) et la courbe de volume.
-Tu produis un montage vertical 9:16 sous forme de segments. Le cadre 9:16 est centré sur un point d'action (cx, cy en fraction de l'image 16:9, lis la grille) et glisse de "from" à "to" pendant le segment. zoom 1 = toute la hauteur de l'image, jusqu'à 2.5. speed 1 = normal, 0.5 = ralenti.
+Mise en page finale (9:16, 1080×1920) : au centre une fenêtre de jeu 3:4 (1080×1440) recadrée sur l'action ; derrière, en haut et en bas, la même image floutée ; bords assombris ; en haut sur le flou, le titre (ligne 1 jaune, ligne 2 blanche) affiché toute la vidéo ; en bas de la fenêtre de jeu, une phrase de commentaire par plan.
+Tu produis des segments. La fenêtre 3:4 est centrée sur un point d'action (cx, cy en fraction de l'image 16:9, lis la grille) et glisse de "from" à "to" pendant le segment. zoom 1 = toute la hauteur de l'image, jusqu'à 2.5. speed 1 = normal, 0.5 = ralenti.
 Règles :
 - Accrocher dans la première seconde : commencer dans l'action, pas de marche.
 - Couper les temps morts ; un changement de cadre/zoom = un nouveau segment (coupe franche).
 - Zoom d'impact ×1.3 à ×1.7 sur le moment clé (combo, ult, kill), souvent avec un ralenti 0.5 court (0.3 à 0.7 s).
-- Le reste vers ×1.1–1.3 en suivant l'action ; garder l'action au centre ou dans le tiers haut (le bas de l'écran est masqué par l'interface des applis).
+- Le reste vers ×1.15–1.3 en suivant l'action (à ×1.15 et plus, la barre de sorts du bas de l'écran sort du cadre si l'action est dans les 2/3 hauts).
 - Éviter les images où le tableau des scores (Tab) est ouvert.
 - Durée totale 10 à 30 s sauf demande contraire. Segments d'au moins 0.4 s.
-- Accroche : 1 ou 2 lignes courtes en MAJUSCULES, percutantes, affichées ~2.5 s.
+- Titre : 2 lignes courtes en MAJUSCULES (≤ 22 caractères chacune). Ligne 1 = l'accroche choc, ligne 2 = la chute ou le contexte.
+- Commentaire : comme un caster, une phrase courte (≤ 45 caractères, majuscule en début, pas tout en capitales) par moment d'action, qui raconte ce qui se passe ; la répéter sur les plans consécutifs du même moment ; la dernière peut être une question au spectateur pour le faire commenter.
 - Tu peux déborder de 1.5 s max avant/après chaque clip.
-Lis les planches avec l'outil Read avant de décider. Quand on te fait un retour, renvoie le montage COMPLET corrigé.`;
+Lis les planches avec l'outil Read avant de décider. Quand on te fait un retour, renvoie le montage COMPLET corrigé (en gardant les textes modifiés par l'utilisateur sauf demande contraire).`;
 
 export function buildClaudeArgs({ prompt, schema, sessionId, addDir, systemPrompt }) {
   return [

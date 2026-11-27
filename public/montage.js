@@ -153,7 +153,7 @@ function checkClipEnd() {
 pv.addEventListener('timeupdate', checkClipEnd);
 (function watch() { checkClipEnd(); requestAnimationFrame(watch); })();
 document.addEventListener('keydown', (e) => {
-  if (window.currentTab !== 'montage' || e.key !== ' ' || e.target.closest?.('input')) return;
+  if (window.currentTab !== 'montage' || e.key !== ' ' || e.target.closest?.('input, textarea')) return;
   e.preventDefault();
   if (pv.paused) (m.mode ? pv.play() : play('short')); else pv.pause();
 });
@@ -204,7 +204,7 @@ function renderAi() {
   $('#ai-reset').disabled = ai.busy || !vs.length;
   $('#ai-versions').innerHTML = vs.slice().reverse().map((v) => `
     <li data-id="${v.id}" class="${v.id === ai.shown ? 'on' : ''}">
-      <b>v${v.n}</b> · ${new Date(v.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${v.reset ? ' · nouveau' : ''}
+      <b>v${v.n}</b> · ${new Date(v.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${v.reset || v.kind === 'nouveau' ? ' · nouveau' : v.kind === 'texte' ? ' · textes' : ''}
       <div class="v-prompt">${esc(v.prompt ? `« ${v.prompt.slice(0, 90)} »` : '(sans consigne)')}</div>
     </li>`).join('');
   const v = vs.find((x) => x.id === ai.shown) || vs.at(-1);
@@ -217,13 +217,61 @@ function showVersion(v) {
   ai.shown = v.id;
   const vid = $('#ai-video');
   vid.src = `/video?path=${encodeURIComponent(v.video)}`; vid.hidden = false;
-  $('#ai-hook').textContent = `v${v.n}${v.hook?.length ? ` · « ${v.hook.join(' / ')} »` : ''}`;
+  $('#ai-hook').textContent = `v${v.n}`;
   $('#ai-summary').textContent = v.summary;
   $('#ai-info').hidden = false; $('#ai-empty').hidden = true;
   $('#ai-reveal').onclick = () => api('/api/reveal', { path: v.video });
   document.querySelectorAll('#ai-versions li').forEach((li) => li.classList.toggle('on', li.dataset.id === v.id));
+  fillTexts(v);
   setView('ai');
 }
+
+// ---------- editable texts of the shown version (re-render without the AI) ----------
+const fmtS = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+function fillTexts(v) {
+  const title = v.title || v.hook || []; // first versions stored a short-lived "hook"
+  $('#t-line1').value = title[0] || '';
+  $('#t-line2').value = title[1] || '';
+  let t = 0;
+  $('#t-caps').innerHTML = v.edl.map((s, i) => {
+    const d = (s.end - s.start) / s.speed;
+    const row = `<li class="${i > 0 && v.edl[i - 1].caption && v.edl[i - 1].caption === s.caption ? 'dup' : ''}">
+      <span>Plan ${i + 1} · ${fmtS(t)}${s.speed < 1 ? ` · ralenti` : ''}</span>
+      <input data-i="${i}" maxlength="60" value="${esc(s.caption || '')}"></li>`;
+    t += d;
+    return row;
+  }).join('');
+  $('#t-apply').disabled = true;
+  $('#t-status').textContent = '';
+}
+$('#ai-info').addEventListener('input', (e) => { if (e.target.matches('input')) $('#t-apply').disabled = ai.busy; });
+$('#t-apply').addEventListener('click', async () => {
+  const v = versions().find((x) => x.id === ai.shown);
+  if (!v || ai.busy) return;
+  ai.busy = true; renderAi(); $('#t-apply').disabled = true;
+  $('#t-status').textContent = 'Rendu avec tes textes…';
+  try {
+    let job = await api('/api/ai-montage/texts', {
+      vod: state.current.path, versionId: v.id, srcW: video.videoWidth, srcH: video.videoHeight,
+      title: [$('#t-line1').value, $('#t-line2').value],
+      captions: [...document.querySelectorAll('#t-caps input')].map((inp) => inp.value),
+    });
+    while (job.status === 'running') {
+      await new Promise((r) => setTimeout(r, 600));
+      job = await api(`/api/jobs/${job.id}`);
+      $('#t-status').textContent = `Rendu avec tes textes… ${Math.round(job.progress * 100)} %`;
+    }
+    if (job.status === 'error') throw new Error(job.error);
+    state.ai = { ...state.ai, versions: [...versions(), job.version] };
+    ai.shown = null;
+    ai.busy = false; renderAi(); // shows the new version (refills the editor)
+    $('#t-status').textContent = `✓ v${job.version.n} prête (sans appel à l'IA)`;
+  } catch (err) {
+    ai.busy = false; renderAi();
+    $('#t-status').textContent = `✕ ${err.message}`;
+    $('#t-apply').disabled = false;
+  }
+});
 
 // ---------- center view: AI version / manual framing ----------
 function setView(name) {
@@ -271,3 +319,10 @@ $('#ai-go').addEventListener('click', async () => {
   }
 });
 renderAi();
+
+// Empties every caption field; the user then applies (re-render without the AI).
+$('#t-clear').addEventListener('click', () => {
+  document.querySelectorAll('#t-caps input').forEach((inp) => (inp.value = ''));
+  $('#t-apply').disabled = ai.busy;
+  $('#t-status').textContent = 'Commentaires vidés — clique « Appliquer les textes » pour refaire le rendu.';
+});

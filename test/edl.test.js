@@ -44,9 +44,18 @@ test('throws a readable error when nothing is usable', () => {
   assert.throws(() => normalizeEdl({}, clips, 3000), /Aucun segment valide/);
 });
 
-test('keeps at most two non-empty hook lines and a sane duration', () => {
-  const out = normalizeEdl(edl([seg()], { lines: ['A', '  ', 'B', 'C'], duration: 40 }), clips, 3000);
-  assert.deepEqual(out.hook.lines, ['A', 'B']);
-  assert.equal(out.hook.duration, 5);
-  assert.deepEqual(normalizeEdl(edl([seg()], null), clips, 3000).hook.lines, []);
+test('title: at most two non-empty lines', () => {
+  const out = normalizeEdl({ segments: [seg()], title: { lines: ['A', '  ', 'B', 'C'] } }, clips, 3000);
+  assert.deepEqual(out.title, ['A', 'B']);
+  assert.deepEqual(normalizeEdl({ segments: [seg()] }, clips, 3000).title, []);
+});
+
+test('old versions: hook lines are read as the title', () => {
+  assert.deepEqual(normalizeEdl(edl([seg()]), clips, 3000).title, ['CE COMBO', "N'A AUCUN SENS"]);
+});
+
+test('captions: trimmed, capped at 60 characters, empty allowed', () => {
+  const out = normalizeEdl({ segments: [seg({ caption: '  Le fight commence  ' }), seg({ caption: 'x'.repeat(90) }), seg({})] }, clips, 3000);
+  assert.deepEqual(out.segments.map((s) => s.caption.length), [17, 60, 0]);
+  assert.equal(out.segments[0].caption, 'Le fight commence');
 });

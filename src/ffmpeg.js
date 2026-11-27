@@ -105,32 +105,81 @@ function atempoChain(speed) {
   return parts.map((p) => `,${p}`).join('');
 }
 
-// AI montage: absolute segments with a crop that slides from an action point to another,
-// optional slow motion, hook text lines (from files, so any characters are safe), loudness normalized.
-// Bold caps average ~0.72 em per character: shrink the hook so the longest line fits ~1000 px of the 1080 px width.
-export const hookFontSize = (lines) =>
-  Math.min(96, Math.floor(1000 / (0.72 * Math.max(1, ...lines.map((l) => [...String(l)].length)))));
+// AI montage layout: a 3:4 game window centered on a blurred, darkened copy of the action,
+// title in the top blur (yellow line + white line) for the whole video, one caption per shot
+// near the bottom of the game window, darkened edges. Texts come from files so any character is safe.
+export const LAYOUT = { W: 1080, H: 1920, gameW: 1080, gameH: 1440, gameTop: 240 };
+const GAME_ASPECT = LAYOUT.gameW / LAYOUT.gameH;
+const GRADE = 'eq=contrast=1.10:saturation=1.30:brightness=0.01,unsharp=5:5:0.6';
+const BG = 'boxblur=22:2,eq=brightness=-0.06:saturation=1.35';
 
-export function buildMontageArgs({ segments, srcW, srcH, hookFiles = [], hookDuration = 2.5, hookFontSize: fs = 96, fontFile, output, encoder }) {
+// Bold caps average ~0.72 em per character: shrink so the longest line fits ~1000 px of the 1080 px width.
+export const textFontSize = (lines, max) =>
+  Math.min(max, Math.floor(1000 / (0.72 * Math.max(1, ...lines.map((l) => [...String(l)].length)))));
+
+// Long captions go on two lines (split on the space that balances them best) instead of shrinking.
+export function wrapCaption(text, max) {
+  const t = String(text).trim();
+  if (t.length <= max) return [t];
+  let best = null;
+  for (let i = t.indexOf(' '); i > 0; i = t.indexOf(' ', i + 1)) {
+    const cand = [t.slice(0, i), t.slice(i + 1)];
+    if (/^[?!:;»]/.test(cand[1])) continue; // French spaced punctuation stays with its word
+    const worst = Math.max(cand[0].length, cand[1].length);
+    if (!best || worst < best.worst) best = { cand, worst };
+  }
+  return best ? best.cand : [t];
+}
+
+// Output-time window of each caption: slow motion lasts longer on screen; consecutive shots
+// with the same caption show it once.
+export function captionTimeline(segments) {
+  const out = [];
+  let t = 0;
+  for (const s of segments) {
+    const d = (s.end - s.start) / s.speed;
+    const text = String(s.caption || '').trim();
+    const last = out.at(-1);
+    if (text && last && last.text === text && Math.abs(last.end - t) < 1e-6) last.end = +(t + d).toFixed(3);
+    else if (text) out.push({ text, start: +t.toFixed(3), end: +(t + d).toFixed(3) });
+    t += d;
+  }
+  return out;
+}
+
+export function buildMontageArgs({ segments, srcW, srcH, titleFiles = [], titleFontSize = 64, captions = [], captionFontSize = 52, fontFile, output, encoder }) {
   if (!segments?.length) throw new Error('No segments');
+  const { gameW, gameH, gameTop } = LAYOUT;
   const inputs = [];
   const f = [];
   segments.forEach((s, i) => {
     const d = s.end - s.start;
     if (!(d > 0)) throw new Error(`Segment ${i + 1}: end must be after start`);
     inputs.push('-ss', num(s.start), '-t', num(d), '-i', s.path);
-    const a = cropAt(srcW, srcH, { ...s.from, zoom: s.zoom });
-    const b = cropAt(srcW, srcH, { ...s.to, zoom: s.zoom });
+    const a = cropAt(srcW, srcH, { ...s.from, zoom: s.zoom }, GAME_ASPECT);
+    const b = cropAt(srcW, srcH, { ...s.to, zoom: s.zoom }, GAME_ASPECT);
+    const bg = cropAt(srcW, srcH, { ...s.from, zoom: 1 });
     const lerp = (p, q) => (p === q ? String(p) : `'${p}+(${q - p})*min(t/${num(d)}\\,1)'`);
     const slow = s.speed < 1 ? `,setpts=${num(1 / s.speed)}*PTS` : '';
-    f.push(`[${i}:v]setpts=PTS-STARTPTS,crop=${a.w}:${a.h}:${lerp(a.x, b.x)}:${lerp(a.y, b.y)}${slow},scale=1080:1920,fps=60,setsar=1[v${i}]`);
+    f.push(`[${i}:v]setpts=PTS-STARTPTS,split[s${i}a][s${i}b]`);
+    f.push(`[s${i}a]crop=${bg.w}:${bg.h}:${bg.x}:${bg.y},scale=1080:1920,${BG}[bg${i}]`);
+    f.push(`[s${i}b]crop=${a.w}:${a.h}:${lerp(a.x, b.x)}:${lerp(a.y, b.y)},scale=${gameW}:${gameH},${GRADE}[fg${i}]`);
+    f.push(`[bg${i}][fg${i}]overlay=0:${gameTop}${slow},fps=60,setsar=1[v${i}]`);
     f.push(`[${i}:a:0]asetpts=PTS-STARTPTS${s.speed < 1 ? atempoChain(s.speed) : ''},aresample=48000,aformat=channel_layouts=stereo[a${i}]`);
   });
   f.push(`${segments.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${segments.length}:v=1:a=1[vc][ac]`);
   const font = String(fontFile).replace(/\\/g, '/').replace(/:/g, '\\:');
-  const draw = hookFiles.map((file, i) =>
-    `drawtext=fontfile='${font}':textfile=${file}:fontsize=${fs}:fontcolor=white:borderw=${Math.max(4, Math.round(fs / 14))}:bordercolor=black:x=(w-text_w)/2:y=h*0.12+${i * Math.round(fs * 1.2)}:enable='lt(t,${num(hookDuration)})'`);
-  f.push(draw.length ? `[vc]${draw.join(',')}[v]` : '[vc]null[v]');
+  const text = (file, fs, color, y, extra = '') =>
+    `drawtext=fontfile='${font}':textfile=${file}:fontsize=${fs}:fontcolor=${color}:borderw=${Math.max(4, Math.round(fs / 12))}:bordercolor=black:x=(w-text_w)/2:y=${y}${extra}`;
+  const titleTop = Math.round((gameTop - 2.3 * titleFontSize) / 2);
+  const draw = [
+    ...titleFiles.map((file, i) => text(file, titleFontSize, i === 0 ? '0xFFD21F' : 'white', titleTop + i * Math.round(1.15 * titleFontSize))),
+    // Multi-line captions grow upwards from the base line; each line is centered on its own.
+    ...captions.map((c) => text(c.file, captionFontSize, 'white',
+      gameTop + gameH - 60 - captionFontSize - ((c.lines || 1) - 1 - (c.line || 0)) * Math.round(1.2 * captionFontSize),
+      `:enable='between(t,${num(c.start)},${num(c.end)})'`)),
+  ];
+  f.push(`[vc]vignette=angle=PI/4.5${draw.map((d) => `,${d}`).join('')}[v]`);
   f.push('[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]');
   return [
     '-hide_banner', '-y', '-nostats', '-progress', 'pipe:1',

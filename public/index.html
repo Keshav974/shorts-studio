@@ -95,8 +95,19 @@
         <video id="ai-video" class="phone-video" controls playsinline hidden></video>
         <div id="ai-info" hidden>
           <p id="ai-hook" class="mono"></p>
-          <p id="ai-summary" class="muted"></p>
-          <button id="ai-reveal">Ouvrir le dossier</button>
+          <div class="t-edit">
+            <label>Titre · ligne 1 <span class="swatch yellow"></span><input id="t-line1" maxlength="40"></label>
+            <label>Titre · ligne 2 <span class="swatch white"></span><input id="t-line2" maxlength="40"></label>
+            <div class="t-caps-head muted">Commentaire de chaque plan (vide = aucun)
+              <button id="t-clear" class="link-btn">Supprimer tous les commentaires</button></div>
+            <ol id="t-caps"></ol>
+            <div class="ai-row">
+              <button id="t-apply" class="primary" disabled>Appliquer les textes</button>
+              <button id="ai-reveal">Ouvrir le dossier</button>
+            </div>
+            <p id="t-status" class="muted"></p>
+          </div>
+          <details><summary class="muted">Résumé de l'IA</summary><p id="ai-summary" class="muted"></p></details>
         </div>
       </div>
 

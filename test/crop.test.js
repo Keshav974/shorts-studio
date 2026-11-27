@@ -73,3 +73,11 @@ test('cropAt stays inside the frame at the edges', () => {
   assert.ok(r.x + r.w <= 1920 && r.y + r.h <= 1080 && r.x >= 0 && r.y >= 0);
   assert.equal(cropAt(1920, 1080, { cx: -2, cy: 0, zoom: 1 }).x, 0);
 });
+
+test('cropAt supports another aspect (3:4 game window)', () => {
+  const r = cropAt(1920, 1080, { cx: 0.5, cy: 0.5, zoom: 1 }, 3 / 4);
+  assert.equal(r.h, 1080);
+  assert.equal(r.w, 810);
+  const z = cropAt(1920, 1080, { cx: 1, cy: 1, zoom: 2.5 }, 3 / 4);
+  assert.ok(z.x + z.w <= 1920 && z.y + z.h <= 1080);
+});
