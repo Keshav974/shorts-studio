@@ -11,6 +11,7 @@ import { loadProject, updateProject } from './src/projects.js';
 import { runAiMontage, retextVersion, gameStore, shortStore } from './src/ai-montage.js';
 import { createShort, listShorts, loadShort, updateShort, safeFileName, safeAudioName } from './src/shorts.js';
 import { probeFile } from './src/analysis.js';
+import { generatePostTexts, savePostTexts } from './src/post.js';
 import { randomUUID } from 'node:crypto';
 import { defaultClaudePath } from './src/claude.js';
 
@@ -218,6 +219,16 @@ async function handle(req, res) {
     } : null;
     await store.update((proj) => ({ ...proj, music }));
     return json(res, 200, { ok: true, music });
+  }
+
+  // ---------- publishing texts (semi-automatic posting) ----------
+  if (p === '/api/post-texts' && (req.method === 'POST' || req.method === 'PUT')) {
+    const body = await readBody(req);
+    const store = await storeFor(body);
+    const post = req.method === 'POST'
+      ? await generatePostTexts({ store, versionId: body.versionId, claudePath: cfg.claudePath, channel: cfg.channel })
+      : await savePostTexts({ store, versionId: body.versionId, post: body.post });
+    return json(res, 200, post);
   }
 
   if (req.method === 'POST' && p === '/api/ai-montage/texts') {

@@ -261,6 +261,7 @@ function showVersion(v) {
   $('#ai-reveal').onclick = () => api('/api/reveal', { path: v.video });
   document.querySelectorAll('#ai-versions li').forEach((li) => li.classList.toggle('on', li.dataset.id === v.id));
   fillTexts(v);
+  fillPost(v);
   setView('ai');
 }
 
@@ -471,3 +472,55 @@ $('#music-apply').addEventListener('click', async () => {
   $('#t-apply').disabled = false;
   $('#t-apply').click();
 });
+
+// ---------- publishing (semi-automatic): AI-written texts, copy buttons, upload pages ----------
+const UPLOAD_URLS = { youtube: 'https://www.youtube.com/upload', tiktok: 'https://www.tiktok.com/upload', instagram: 'https://www.instagram.com/' };
+const shownVersion = () => versions().find((x) => x.id === ai.shown);
+function fillPost(v) {
+  $('#post-v').textContent = v ? `(v${v.n})` : '';
+  const p = v?.post;
+  $('#post-fields').hidden = !p;
+  $('#post-gen').textContent = p ? '✨ Re-rédiger les textes' : '✨ Rédiger les textes de publication';
+  $('#post-status').textContent = '';
+  if (!p) return;
+  $('#yt-title').value = p.youtube.title; $('#yt-desc').value = p.youtube.description;
+  $('#tt-cap').value = p.tiktok.caption; $('#ig-cap').value = p.instagram.caption;
+}
+const readPost = () => ({
+  youtube: { title: $('#yt-title').value, description: $('#yt-desc').value },
+  tiktok: { caption: $('#tt-cap').value }, instagram: { caption: $('#ig-cap').value },
+});
+$('#post-gen').addEventListener('click', async () => {
+  const v = shownVersion(); if (!v) return;
+  $('#post-gen').disabled = true;
+  $('#post-status').textContent = 'L’IA rédige les textes (≈ 10–20 s)…';
+  try {
+    v.post = await api('/api/post-texts', { ...target(), versionId: v.id });
+    fillPost(v);
+    $('#post-status').textContent = '✓ Textes prêts : relis, modifie si besoin, puis copie-colle.';
+  } catch (err) { $('#post-status').textContent = `✕ ${err.message}`; }
+  finally { $('#post-gen').disabled = false; }
+});
+// Hand edits are saved (debounced) on the version.
+let postTimer = null;
+$('#post-fields').addEventListener('input', () => {
+  const v = shownVersion(); if (!v) return;
+  v.post = readPost();
+  clearTimeout(postTimer);
+  postTimer = setTimeout(() => api('/api/post-texts', { ...target(), versionId: v.id, post: v.post }, 'PUT').catch(() => {}), 600);
+});
+$('#post-fields').addEventListener('click', async (e) => {
+  const copy = e.target.closest('[data-copy]');
+  if (copy) {
+    const field = $(`#${copy.dataset.copy}`);
+    try { await navigator.clipboard.writeText(field.value); } catch {
+      field.select(); // fallback when the async clipboard is refused
+      if (!document.execCommand('copy')) { copy.textContent = 'Sélectionné : Ctrl+C'; return; }
+    }
+    copy.classList.add('ok'); copy.textContent = 'Copié ✓';
+    setTimeout(() => { copy.classList.remove('ok'); copy.textContent = 'Copier'; }, 1500);
+  }
+  const open = e.target.closest('[data-open]');
+  if (open) window.open(UPLOAD_URLS[open.dataset.open], '_blank', 'noopener');
+});
+$('#post-file').addEventListener('click', () => { const v = shownVersion(); if (v) api('/api/reveal', { path: v.video }); });

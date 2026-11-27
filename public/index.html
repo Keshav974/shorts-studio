@@ -115,6 +115,34 @@
             </div>
             <p id="t-status" class="muted"></p>
           </div>
+          <section id="post">
+            <h3>📤 Publier <span id="post-v" class="muted"></span></h3>
+            <div class="ai-row">
+              <button id="post-gen" class="primary">✨ Rédiger les textes de publication</button>
+              <button id="post-file" title="Ouvre l'explorateur avec la vidéo sélectionnée, à glisser dans la page d'upload">Montrer le fichier</button>
+            </div>
+            <p id="post-status" class="muted"></p>
+            <div id="post-fields" hidden>
+              <div class="pf">
+                <div class="pf-head"><b>YouTube Shorts</b><button class="link-btn" data-open="youtube">Ouvrir la page d'upload ↗</button></div>
+                <div class="pf-label">Titre <button class="copy" data-copy="yt-title">Copier</button></div>
+                <input id="yt-title" maxlength="100">
+                <div class="pf-label">Description <button class="copy" data-copy="yt-desc">Copier</button></div>
+                <textarea id="yt-desc" rows="4"></textarea>
+              </div>
+              <div class="pf">
+                <div class="pf-head"><b>TikTok</b><button class="link-btn" data-open="tiktok">Ouvrir la page d'upload ↗</button></div>
+                <div class="pf-label">Légende <button class="copy" data-copy="tt-cap">Copier</button></div>
+                <textarea id="tt-cap" rows="3"></textarea>
+              </div>
+              <div class="pf">
+                <div class="pf-head"><b>Instagram Reels</b><button class="link-btn" data-open="instagram">Ouvrir Instagram ↗</button></div>
+                <div class="pf-label">Légende <button class="copy" data-copy="ig-cap">Copier</button></div>
+                <textarea id="ig-cap" rows="3"></textarea>
+              </div>
+              <p class="muted pf-help">Pour chaque plateforme : « Montrer le fichier » → glisse la vidéo dans la page d'upload → « Copier » → colle → Publier (ou Programmer).</p>
+            </div>
+          </section>
           <details><summary class="muted">Résumé de l'IA</summary><p id="ai-summary" class="muted"></p></details>
         </div>
       </div>

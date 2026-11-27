@@ -46,6 +46,14 @@
 - [ ] Choix de la piste Medal (jeu seul, voix Discord/micro) et mise en avant des voix
 - [ ] Effets sonores (whoosh, impact) et baisse auto de la musique sur les voix
 
+## Publication (semi-automatique)
+- [x] Panneau « Publier » : textes YouTube (titre + description #Shorts), TikTok, Instagram rédigés par l'IA, modifiables, enregistrés sur la version
+- [x] Boutons Copier, Ouvrir la page d'upload, Montrer le fichier
+- [ ] Instagram Reels par API (compte pro + app Meta en mode développement)
+- [ ] TikTok en brouillon par API (app TikTok for Developers validée)
+- [ ] YouTube par API (projet Google Cloud ; public seulement après audit)
+- [ ] Planning de publication dans l'app
+
 ## V3 — Montage avancé
 - [ ] Cadre qui suit l'action (keyframes)
 - [ ] Transitions entre clips
