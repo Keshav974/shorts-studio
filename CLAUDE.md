@@ -8,13 +8,19 @@ Local app: turn League of Legends VODs recorded by Medal into 9:16 Shorts (TikTo
 - Config: `config.json` (`videoDirs`, `exportDir`, `port`). Defaults to `~/Videos/Medal`.
 
 ## Architecture
-- `server.js` — `node:http`, no framework. Routes: `/` static UI, `/api/videos` list, `/video?path=` range streaming, `/api/export` + `/api/jobs/:id`.
-- `src/ffmpeg.js` — pure `buildExportArgs()` (tested) + `runExport()` spawning `ffmpeg-static`.
-- `public/` — single-page vanilla JS UI (`index.html`, `app.js`, `style.css`).
+- `server.js` — `node:http`, no framework. Routes: `/` static UI, `/api/videos` list, `/video?path=` range streaming, `/api/export` (16:9 clips) and `/api/export-short` (9:16 Short) + `/api/jobs/:id`, `/api/project` GET/PUT, `/api/thumb`, `/api/reveal`.
+- `src/ffmpeg.js` — pure `buildClipArgs()` / `buildShortArgs()` (tested) + `exportClips()` / `exportShort()` spawning `ffmpeg-static`.
+- `src/projects.js` — one JSON project per VOD in `projects/` (clips: id, start, end, included, crop).
+- `public/crop.js` — the 9:16 crop formula (`cropRect`, `cropFromRect`, `clampZoom`), ES module shared by the preview and the export: the preview must never differ from the export.
+- AI montage: `src/analysis.js` (contact sheets + loudness, cached in `%TEMP%/shorts-studio/analysis` — outside the repo so Claude Code doesn't load this CLAUDE.md), `src/claude.js` (headless `claude.exe -p` with `--json-schema`, `--resume` for feedback; path `config.claudePath`), `src/edl.js` (`normalizeEdl` bounds the AI output), `buildMontageArgs` in `src/ffmpeg.js`, `src/ai-montage.js` (job: analyse → ia → rendu → version in `project.ai`), route `POST /api/ai-montage`. Videos in `exports/ai/<project>/vN.mp4`.
+- Project writes go through `updateProject` (serialized per file; PUT /api/project merges clips and keeps `ai`).
+- `public/` — single-page vanilla JS UI: `app.js` (① Sélection tab, global `state`), `montage.js` (② Montage tab), `index.html`, `style.css`.
 - Videos never leave the disk; the browser streams them via HTTP Range. Never load a whole VOD into memory.
 
 ## Rules
 - YAGNI: stdlib/native first, no framework, no build step.
 - Only serve files inside configured `videoDirs` (path traversal check).
-- Export target: H.264 + AAC, 1080×1920, 60 fps. Encoder `h264_amf` (AMD GPU) with fallback to `libx264`.
+- Scope: step 1 (selection, 16:9 clip export with all audio tracks) + montage V1 (storyboard, per-clip pan/zoom ×1–×2.5, 9:16 Short export 1080×1920 60 fps, audio track 0). Templates, titles, audio choice, transitions are not started (see `ROADMAP.md`).
+- Encoder `h264_amf` (AMD GPU) with fallback to `libx264`.
+- Medal VODs: HEVC 1080p60, 5 audio tracks (track 0 = main mix).
 - Roadmap lives in `ROADMAP.md`; update checkboxes when features land.

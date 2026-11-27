@@ -1,24 +1,42 @@
 # Feuille de route — Shorts Studio
 
-## V1 — Capturer le bon moment (en cours)
+## V1 — Étape 1 : sélectionner les clips (en cours)
 - [x] Design + spec (`docs/superpowers/specs/2026-11-27-shorts-studio-v1-design.md`)
-- [x] Liste des VOD Medal, lecture streaming locale
-- [x] Frise : début/fin au clavier (I/O), navigation rapide (J/L, flèches, image par image), zoom molette
-- [x] Cadre 9:16 déplaçable par extrait
-- [x] Liste d'extraits (réordonner, prévisualiser, modifier, supprimer), durée totale
-- [x] Export MP4 1080×1920 60 i/s (AMF → repli libx264) — validé sur vidéo de test
-- [ ] Test réel sur une VOD LoL Medal de ~3 Go
+- [x] Liste des VOD (Medal, Captures), lecture streaming locale — HEVC OK
+- [x] Fenêtre de 15 s : vue d'ensemble + loupe de détail, bords glissables, décalage clavier
+- [x] Liste de clips (revoir, modifier, supprimer)
+- [x] Export de chaque clip en MP4 16:9 (AMF → repli libx264), toutes pistes audio
+- [ ] Valider à l'usage sur de vraies games
 
 ## V2 — Retrouver les moments plus vite
 - [ ] Marqueurs manuels (touche pendant la game)
 - [ ] Repères auto via API Riot Live Client (`localhost:2999`) : kills, morts, multi-kills, objectifs
-- [ ] Miniatures sur la frise, zoom de frise
+- [ ] Miniatures sur la frise de détail
 
-## V3 — Montage
-- [ ] Modèles de mise en page : plein cadre, écran coupé en deux (duo), image entière + fond flou + titre, minimap/KDA réaffichés
-- [ ] Texte/titre, zones sûres TikTok/Shorts/Reels
-- [ ] Effets (zoom, ralenti, freeze), musique, sous-titres
+## Montage V1 — Étape 2 : du clip au Short 9:16 (spec `docs/superpowers/specs/2026-11-27-shorts-studio-montage-v1-design.md`)
+- [x] Onglets ① Sélection / ② Montage
+- [x] Clips enregistrés par VOD (`projects/`), rechargés à l'ouverture
+- [x] Storyboard : miniatures, glisser pour l'ordre, case « dans le Short »
+- [x] Aperçu téléphone 9:16 : glisser = cadrer, Ctrl+molette = zoom ×1–×2,5, lecture du Short enchaîné
+- [x] Export du Short 1080×1920 60 i/s (même formule de cadrage que l'aperçu)
+- [ ] Valider à l'usage (Ctrl+molette à la souris réelle)
+
+## Montage IA (spec `docs/superpowers/specs/2026-11-27-shorts-studio-ai-montage-design.md`)
+- [x] Panneau « Montage IA » : zone de prompt (brief puis retours), Générer / Envoyer le retour / Nouveau
+- [x] Analyse locale des clips (planches horodatées + grille, courbe de volume), en cache
+- [x] Claude Code local (abonnement) : montage JSON imposé, conversation reprise à chaque retour
+- [x] Rendu : cadre qui suit l'action, zooms d'impact, ralentis, accroche auto-dimensionnée, son −14 LUFS
+- [x] Versions enregistrées dans le projet, prévisualisation 9:16
+- [ ] Retouche manuelle d'une version IA
+- [ ] Zoom progressif (aujourd'hui coupes franches)
+
+## V3 — Montage avancé
 - [ ] Cadre qui suit l'action (keyframes)
+- [ ] Transitions entre clips
+- [ ] Modèles de mise en page : plein cadre, écran coupé en deux (duo), image entière + fond flou + titre, minimap/KDA réaffichés
+- [ ] Choix de la piste audio (mix, jeu seul, voix)
+- [ ] Texte/titre, zones sûres TikTok/Shorts/Reels, effets, musique, sous-titres
+- [ ] Export final 1080×1920 60 i/s
 
 ## Plus tard
 - Fusion des deux POV du duo (synchro des deux VOD)

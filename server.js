@@ -5,17 +5,22 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runExport } from './src/ffmpeg.js';
+import ffmpegPath from 'ffmpeg-static';
+import { exportClips, exportShort } from './src/ffmpeg.js';
+import { loadProject, updateProject } from './src/projects.js';
+import { runAiMontage } from './src/ai-montage.js';
+import { defaultClaudePath } from './src/claude.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const expand = (p) => path.resolve(p.replace(/^~/, os.homedir()));
 
-const defaults = { port: 4321, videoDirs: ['~/Videos/Medal'], exportDir: './exports' };
+const defaults = { port: 4321, videoDirs: ['~/Videos/Medal'], exportDir: './exports', claudePath: defaultClaudePath(), fontFile: 'C:/Windows/Fonts/arialbd.ttf' };
 const cfgFile = path.join(ROOT, 'config.json');
 const cfg = { ...defaults, ...(fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8').replace(/^﻿/, '')) : {}) };
 const videoDirs = cfg.videoDirs.map(expand);
 const exportDir = path.resolve(ROOT, expand(cfg.exportDir));
 fs.mkdirSync(exportDir, { recursive: true });
+const projectsDir = path.join(ROOT, 'projects');
 
 const VIDEO_EXT = new Set(['.mp4', '.mkv', '.mov']);
 const SKIP_DIRS = new Set(['temp', 'thumbnails', 'databases', 'recordingbuffer']);
@@ -76,15 +81,15 @@ async function handle(req, res) {
 
   if (req.method === 'POST' && p === '/api/export') {
     const { segments, name } = await readBody(req);
-    if (!Array.isArray(segments) || !segments.length) return json(res, 400, { error: 'Aucun extrait' });
+    if (!Array.isArray(segments) || !segments.length) return json(res, 400, { error: 'Aucun clip' });
     if (segments.some((s) => !allowed(s.path))) return json(res, 403, { error: 'Fichier hors des dossiers autorisés' });
-    const safe = String(name || 'short').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'short';
+    const safe = String(name || 'clip').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'clip';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const output = path.join(exportDir, `${safe}_${stamp}.mp4`);
+    const clips = segments.map((s, i) => ({ ...s, output: path.join(exportDir, `${safe}_${stamp}_${String(i + 1).padStart(2, '0')}.mp4`) }));
     const id = String(++jobSeq);
-    const job = { id, status: 'running', progress: 0, output, encoder: null, error: null };
+    const job = { id, status: 'running', progress: 0, outputs: clips.map((c) => c.output), encoder: null, error: null };
     jobs.set(id, job);
-    runExport({ segments, output, onProgress: (x) => (job.progress = x) })
+    exportClips({ clips, onProgress: (x) => (job.progress = x) })
       .then((enc) => Object.assign(job, { status: 'done', progress: 1, encoder: enc }))
       .catch((e) => Object.assign(job, { status: 'error', error: e.message }));
     return json(res, 202, job);
@@ -94,6 +99,65 @@ async function handle(req, res) {
   if (req.method === 'GET' && jm) {
     const job = jobs.get(jm[1]);
     return job ? json(res, 200, job) : json(res, 404, { error: 'Job inconnu' });
+  }
+
+  if (req.method === 'POST' && p === '/api/export-short') {
+    const { name, srcW, srcH, clips } = await readBody(req);
+    if (!Array.isArray(clips) || !clips.length) return json(res, 400, { error: 'Aucun clip dans le Short' });
+    if (clips.some((c) => !allowed(c.path))) return json(res, 403, { error: 'Fichier hors des dossiers autorisés' });
+    if (!(srcW > 0 && srcH > 0)) return json(res, 400, { error: 'Taille de la vidéo inconnue' });
+    const safe = String(name || 'short').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'short';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const output = path.join(exportDir, `${safe}_${stamp}.mp4`);
+    const id = String(++jobSeq);
+    const job = { id, status: 'running', progress: 0, output, encoder: null, error: null };
+    jobs.set(id, job);
+    exportShort({ clips, srcW, srcH, output, onProgress: (x) => (job.progress = x) })
+      .then((enc) => Object.assign(job, { status: 'done', progress: 1, encoder: enc }))
+      .catch((e) => Object.assign(job, { status: 'error', error: e.message }));
+    return json(res, 202, job);
+  }
+
+  if (req.method === 'GET' && p === '/api/thumb') {
+    const file = url.searchParams.get('path') || '';
+    const t = Math.max(0, Number(url.searchParams.get('t')) || 0);
+    if (!allowed(file)) return json(res, 403, { error: 'Interdit' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
+    const ff = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=-2:180', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1']);
+    ff.stdout.pipe(res);
+    req.on('close', () => ff.kill());
+    return;
+  }
+
+  if (p === '/api/project') {
+    if (req.method === 'GET') {
+      const vod = url.searchParams.get('vod') || '';
+      if (!allowed(vod)) return json(res, 403, { error: 'Interdit' });
+      return json(res, 200, await loadProject(projectsDir, vod));
+    }
+    if (req.method === 'PUT') {
+      const { vod, clips } = await readBody(req);
+      if (!allowed(vod) || !Array.isArray(clips)) return json(res, 403, { error: 'Interdit' });
+      await updateProject(projectsDir, vod, (p) => ({ ...p, clips })); // keeps AI versions
+      return json(res, 200, { ok: true });
+    }
+  }
+
+  if (req.method === 'POST' && p === '/api/ai-montage') {
+    const { vod, prompt, reset, srcW, srcH, duration } = await readBody(req);
+    if (!allowed(vod)) return json(res, 403, { error: 'Interdit' });
+    if (!(srcW > 0 && srcH > 0 && duration > 0)) return json(res, 400, { error: 'Vidéo pas encore chargée' });
+    const id = String(++jobSeq);
+    const job = { id, status: 'running', stage: 'analyse', progress: 0, version: null, error: null };
+    jobs.set(id, job);
+    runAiMontage({
+      projectsDir, exportDir, vod, prompt, reset: !!reset, srcW, srcH, duration,
+      claudePath: cfg.claudePath, fontFile: cfg.fontFile,
+      onStage: (s) => Object.assign(job, { stage: s, progress: 0 }), onProgress: (x) => (job.progress = x),
+    })
+      .then((version) => Object.assign(job, { status: 'done', progress: 1, version }))
+      .catch((e) => Object.assign(job, { status: 'error', error: e.message }));
+    return json(res, 202, job);
   }
 
   if (req.method === 'POST' && p === '/api/reveal') {

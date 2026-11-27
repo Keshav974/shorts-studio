@@ -9,10 +9,14 @@
 <body>
   <header>
     <h1>Shorts Studio</h1>
-    <span class="hint">Espace lecture · ←/→ 1 s · J/L 10 s · ,/. image · I début · O fin · P aperçu · Entrée ajouter · molette sur la frise = zoom</span>
+    <nav class="tabs">
+      <button data-tab="select" class="on">① Sélection</button>
+      <button data-tab="montage">② Montage</button>
+    </nav>
+    <span class="hint" id="hint-select">Espace lecture · ←/→ 1 s · J/L 10 s · ,/. image · Ctrl+←/→ ou [ ] décaler la fenêtre (Maj = 5 s) · I/O bord à la lecture · P aperçu · Entrée ajouter</span>
   </header>
 
-  <main>
+  <main id="select">
     <aside id="library">
       <div class="lib-head">
         <input id="search" placeholder="Filtrer les vidéos…">
@@ -25,50 +29,120 @@
     <section id="editor">
       <div id="stage">
         <video id="video" preload="auto"></video>
-        <div id="crop"><div id="cropbox"><span>9:16</span></div></div>
         <div id="empty">Choisis une vidéo à gauche</div>
       </div>
 
-      <div id="timeline">
-        <div id="tl-segs"></div>
-        <div id="tl-range"></div>
-        <div id="tl-in" class="tl-mark"></div>
-        <div id="tl-out" class="tl-mark"></div>
-        <div id="tl-head"></div>
-        <div id="tl-hover"></div>
-      </div>
-      <div class="tl-labels"><span id="tl-start"></span><span id="tl-zoom"></span><span id="tl-end"></span></div>
+      <div class="tl-title muted">Vue d'ensemble · clic ou glisser = placer la fenêtre · Maj+clic = aller au moment</div>
+      <div id="tl-overview" class="tl"></div>
+      <div class="tl-labels"><span id="ov-start"></span><span id="ov-end"></span></div>
+      <div class="tl-title muted">Détail · clic = aller au moment · Ctrl+glisser = déplacer la fenêtre · glisse les bords · molette = loupe</div>
+      <div id="tl-detail" class="tl detail"></div>
+      <div class="tl-labels"><span id="dt-start"></span><span id="dt-span"></span><span id="dt-end"></span></div>
 
       <div class="controls">
-        <button id="play">▶</button>
-        <span id="time" class="mono">0:00.00 / 0:00.00</span>
+        <div class="transport">
+          <button data-jump="-60">−1 min</button>
+          <button data-jump="-30">−30 s</button>
+          <button data-jump="-10">−10 s</button>
+          <button id="play" title="Lecture / pause (Espace)">▶</button>
+          <button data-jump="10">+10 s</button>
+          <button data-jump="30">+30 s</button>
+          <button data-jump="60">+1 min</button>
+        </div>
+        <span id="time" class="mono">0:00 / 0:00</span>
         <span class="sep"></span>
-        <button id="set-in">[ I ] Début ici</button>
-        <button id="set-out">[ O ] Fin ici</button>
+        <button id="set-in" title="Touche I">[ Début ici</button>
+        <button id="set-out" title="Touche O">Fin ici ]</button>
         <span id="sel" class="mono muted">—</span>
         <button id="preview">▶ Aperçu</button>
         <span class="sep"></span>
-        <label class="muted">Cadre <input id="cropx" type="range" min="0" max="1" step="0.001" value="0.5"></label>
-        <button id="add" class="primary">+ Ajouter au Short</button>
+        <button id="add" class="primary">+ Ajouter la sélection</button>
         <button id="cancel-edit" hidden>Annuler</button>
       </div>
     </section>
 
     <aside id="short">
-      <h2>Short en cours</h2>
+      <h2>Clips sélectionnés</h2>
       <ol id="segments"></ol>
       <p id="total" class="mono"></p>
-      <input id="name" placeholder="Nom du Short (ex : zoe-lux-oneshot)">
-      <button id="export" class="primary" disabled>Exporter 9:16</button>
+      <input id="name" placeholder="Nom des clips (ex : zoe-lux-oneshot)">
+      <button id="export" class="primary" disabled>Exporter les clips</button>
       <div id="job" hidden>
         <div class="bar"><div id="job-bar"></div></div>
         <p id="job-text" class="muted"></p>
-        <video id="result" controls hidden></video>
+        <ul id="job-files" class="mono muted"></ul>
         <button id="reveal" hidden>Ouvrir le dossier</button>
       </div>
     </aside>
   </main>
 
+  <main id="montage" hidden>
+    <aside id="board">
+      <h2>Storyboard</h2>
+      <p class="muted">Glisse les cartes pour changer l'ordre · coche ce qui va dans le Short</p>
+      <ol id="cards"></ol>
+      <p id="m-total" class="mono"></p>
+    </aside>
+
+    <section id="m-center">
+      <nav class="seg-toggle">
+        <button data-view="ai" class="on">✨ Version IA</button>
+        <button data-view="manual">✋ Cadrage manuel</button>
+      </nav>
+
+      <div id="view-ai" class="m-view">
+        <div id="ai-empty" class="muted">Écris un brief à droite puis « Générer le montage ».</div>
+        <video id="ai-video" class="phone-video" controls playsinline hidden></video>
+        <div id="ai-info" hidden>
+          <p id="ai-hook" class="mono"></p>
+          <p id="ai-summary" class="muted"></p>
+          <button id="ai-reveal">Ouvrir le dossier</button>
+        </div>
+      </div>
+
+      <div id="view-manual" class="m-view" hidden>
+        <div id="m-empty" class="muted">Ouvre une vidéo et ajoute des clips dans ① Sélection</div>
+        <div id="phone"><video id="pv" playsinline preload="auto"></video></div>
+        <div class="controls m-controls">
+          <button id="m-play-short" class="primary">▶ Short</button>
+          <button id="m-play-clip">▶ Clip</button>
+          <button id="m-reset">Réinitialiser le cadrage</button>
+          <span id="m-zoom" class="mono muted"></span>
+        </div>
+        <p class="muted m-help">Glisse l'image pour cadrer · Ctrl + molette pour zoomer · Espace lecture</p>
+      </div>
+    </section>
+
+    <aside id="m-export">
+      <h2>✨ Montage IA</h2>
+      <textarea id="ai-prompt" rows="5" placeholder="Brief ou retour pour l'IA. Ex : « Accroche : VI + LUX = 0 CHANCE », « plus de ralenti sur l'ult », « 15 s max »… (Ctrl+Entrée pour envoyer)"></textarea>
+      <div class="ai-row">
+        <button id="ai-go" class="primary">Générer le montage</button>
+        <button id="ai-reset" title="Repartir de zéro (les versions restent)">Nouveau</button>
+      </div>
+      <div id="ai-job" hidden>
+        <p id="ai-status" class="muted"></p>
+        <div class="bar"><div id="ai-bar" class="job-bar"></div></div>
+      </div>
+      <h3 class="ai-vtitle">Versions</h3>
+      <ol id="ai-versions"></ol>
+
+      <details id="manual-export">
+        <summary>Export manuel (sans IA)</summary>
+        <input id="m-name" placeholder="Nom du Short (ex : zoe-lux-oneshot)">
+        <button id="m-export-btn" class="primary" disabled>Exporter le Short</button>
+        <div id="m-job" hidden>
+          <div class="bar"><div id="m-job-bar" class="job-bar"></div></div>
+          <p id="m-job-text" class="muted"></p>
+          <video id="m-result" controls hidden></video>
+          <button id="m-reveal" hidden>Ouvrir le dossier</button>
+        </div>
+      </details>
+    </aside>
+  </main>
+
+  <script type="module">import * as crop from './crop.js'; Object.assign(window, crop);</script>
   <script src="app.js"></script>
+  <script src="montage.js"></script>
 </body>
 </html>
